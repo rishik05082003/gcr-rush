@@ -1,0 +1,12 @@
+.git
+.github
+*.py
+*.md
+*.json
+*.js
+gcr2_template.html
+viewer_template.html
+golfcourse.html
+README.md
+.gitignore
+.nojekyll
