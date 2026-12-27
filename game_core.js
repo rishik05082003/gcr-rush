@@ -96,30 +96,30 @@ function honk(px,pz,fx,fz){let n=0;for(const cw of CW){const b=cw.bb;if(px<b[0]-
   for(const c of cw.cars){const dx=c.x-px,dz=c.z-pz,d=Math.hypot(dx,dz);if(d<1.5||d>62||dx*fx+dz*fz<0.5*d)continue;if(pt===null)pt=cw.pl.proj(px,pz).t;
     const kerb=cw.dir>0?cw.tmin+1.1:cw.tmax-1.1;c.tt=Math.abs(c.t-pt)<1.3?kerb:(c.t>pt?cw.tmax-1.1:cw.tmin+1.1);c.yl=5;c.lc=5.5;c.sw=0;n++}}return n}
 
-// ---------------------------------------------------------------- particle FX (sparks, dust/smoke, debris)
+// ---------------------------------------------------------------- particle FX (HDR sparks that bloom, soft dust/smoke, debris)
 const PMAX=420,PT=[];let PM=null;const _pm4=new THREE.Matrix4(),_pq=new THREE.Quaternion(),_pe=new THREE.Euler(),_pv=new THREE.Vector3(),_ps=new THREE.Vector3(),_pc=new THREE.Color();
-function setupParticles(){const g=new THREE.BoxGeometry(1,1,1);
-  const m=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.9,depthWrite:false});
+function setupParticles(){const g=new THREE.IcosahedronGeometry(0.5,0);
+  const m=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.78,depthWrite:false});
   PM=new THREE.InstancedMesh(g,m,PMAX);PM.frustumCulled=false;PM.count=0;PM.renderOrder=4;
   PM.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(PMAX*3).fill(1),3);
   PM.instanceMatrix.setUsage(THREE.DynamicDrawUsage);PM.instanceColor.setUsage(THREE.DynamicDrawUsage);
   PM.userData.dynamic=true;scene.add(PM)}
-function pushPt(x,y,z,vx,vy,vz,life,s0,s1,grav,col){if(PT.length>=PMAX)PT.shift();PT.push({x,y,z,vx,vy,vz,t:0,life,s0,s1,grav,col})}
-function spawnSparks(x,y,z,bx,by,bz,n){for(let i=0;i<n;i++){const a=Math.random()*GTAU,s=2+Math.random()*7;
-  pushPt(x+(Math.random()-0.5)*0.4,y+(Math.random()-0.5)*0.25,z+(Math.random()-0.5)*0.4,
-    bx+Math.cos(a)*s,by+1.5+Math.random()*5.5,bz+Math.sin(a)*s,0.22+Math.random()*0.28,0.09,0.02,16,Math.random()<0.45?0xfff1a0:0xff7b1c)}}
-function spawnDust(x,y,z,n,sc=1,col=0xc9c2b2){for(let i=0;i<n;i++){const a=Math.random()*GTAU,s=0.6+Math.random()*3.4;
-  pushPt(x+(Math.random()-0.5)*0.7,y,z+(Math.random()-0.5)*0.7,
-    Math.cos(a)*s,0.7+Math.random()*2.6,Math.sin(a)*s,0.45+Math.random()*0.55,0.28*sc,1.15*sc,-1.1,col)}}
+function pushPt(x,y,z,vx,vy,vz,life,s0,s1,grav,col,hdr=1){if(PT.length>=PMAX)PT.shift();PT.push({x,y,z,vx,vy,vz,t:0,life,s0,s1,grav,col,hdr})}
+function spawnSparks(x,y,z,bx,by,bz,n){for(let i=0;i<n;i++){const a=Math.random()*GTAU,s=2.5+Math.random()*7.5;
+  pushPt(x+(Math.random()-0.5)*0.35,y+(Math.random()-0.5)*0.22,z+(Math.random()-0.5)*0.35,
+    bx+Math.cos(a)*s,by+1.5+Math.random()*5.5,bz+Math.sin(a)*s,0.20+Math.random()*0.26,0.08,0.02,16,Math.random()<0.45?0xffe896:0xff7b1c,4.5)}}
+function spawnDust(x,y,z,n,sc=1,col=0x9c9689){for(let i=0;i<n;i++){const a=Math.random()*GTAU,s=0.5+Math.random()*2.4;
+  pushPt(x+(Math.random()-0.5)*0.6,y,z+(Math.random()-0.5)*0.6,
+    Math.cos(a)*s,0.5+Math.random()*1.6,Math.sin(a)*s,0.38+Math.random()*0.42,0.18*sc,0.52*sc,-0.7,col,0.72)}}
 function spawnDebris(x,y,z,bx,by,bz,n,tint){for(let i=0;i<n;i++){const a=Math.random()*GTAU,s=2+Math.random()*6.5;
-  pushPt(x,y,z,bx+Math.cos(a)*s,by+2.5+Math.random()*4.5,bz+Math.sin(a)*s,0.65+Math.random()*0.5,0.16,0.09,18,tint||0x22262e)}}
+  pushPt(x,y,z,bx+Math.cos(a)*s,by+2.5+Math.random()*4.5,bz+Math.sin(a)*s,0.60+Math.random()*0.45,0.14,0.08,18,tint||0x22262e,0.95)}}
 function updateParticles(dt){if(!PM)return;for(let i=PT.length-1;i>=0;i--){const p=PT[i];p.t+=dt;if(p.t>=p.life){PT.splice(i,1);continue}
     p.vy-=p.grav*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;if(p.grav>0&&p.y<0.04){p.y=0.04;p.vy*=-0.35;p.vx*=0.65;p.vz*=0.65}}
   for(let i=0;i<PT.length;i++){const p=PT[i],f=p.t/p.life,sc=lerp(p.s0,p.s1,f);
     _pv.set(p.x,p.y,p.z);_pe.set(p.t*6,p.t*8,0);_pq.setFromEuler(_pe);
-    const sx=p.grav===16?sc*0.5:sc,sz=p.grav===16?sc*2.6:sc;_ps.set(sx,sc,sz);
+    const sx=p.grav===16?sc*0.42:sc,sz=p.grav===16?sc*3.2:sc;_ps.set(sx,sc,sz);
     if(p.grav===16){_pq.setFromEuler(_pe.set(0,Math.atan2(p.vx,p.vz),0))}
-    _pm4.compose(_pv,_pq,_ps);PM.setMatrixAt(i,_pm4);_pc.setHex(p.col);PM.setColorAt(i,_pc)}
+    _pm4.compose(_pv,_pq,_ps);PM.setMatrixAt(i,_pm4);_pc.setHex(p.col).multiplyScalar((p.hdr||1)*(1-f*0.65));PM.setColorAt(i,_pc)}
   PM.count=PT.length;PM.instanceMatrix.needsUpdate=true;PM.instanceColor.needsUpdate=true}
 
 // ---------------------------------------------------------------- instanced NPC rendering (supports full yaw/pitch/roll!)
@@ -151,12 +151,14 @@ function setupParked(){const wp=new THREE.Vector3(),wq=new THREE.Quaternion(),fw
   for(const p of (window.ROUTE_PARKED||[]))put2(p[0],p[1],p[2]);return n}
 
 // ---------------------------------------------------------------- player: black Thar
-const PL={x:20.5,y:0,z:0,h:PI,vx:0,vz:0,vy:0,yr:0,steer:0,ground:true,ghost:0,spinT:0,jcd:0,air:0,aF:0,pitch:0,roll:0,pVel:0,rVel:0,vf:0,vr:0,slip:0,crash:0,hitCd:0,dmg:0};
+const PL={x:20.5,y:0,z:0,h:PI,vx:0,vz:0,vy:0,yr:0,steer:0,ground:true,ghost:0,spinT:0,jcd:0,air:0,aF:0,pitch:0,roll:0,pVel:0,rVel:0,vf:0,vr:0,slip:0,crash:0,hitCd:0,dmg:0,boost:0,flameT:0,prevGear:1};
 let THAR=null;
 function setupThar(){const b=buildThar(),root=new THREE.Group(),pivot=new THREE.Group();root.rotation.order='YXZ';pivot.position.y=0.62;b.body.position.y=-0.62;pivot.add(b.body);root.add(pivot);
-  for(const w of b.wheels)root.add(w.pv);const ao=new THREE.Mesh(AO_G,AO_M);ao.scale.set(2.5,1,4.7);ao.position.y=0.035;ao.renderOrder=1;root.add(ao);root.userData.dynamic=true;scene.add(root);
-  THAR={root,pivot,wheels:b.wheels};placePlayer(20.5,0,PI)}
-function placePlayer(x,z,h){Object.assign(PL,{x,z,h,y:groundFor(x,z,0),vx:0,vz:0,vy:0,yr:0,steer:0,ground:true,spinT:0,air:0,aF:0,pitch:0,roll:0,pVel:0,rVel:0,dmg:0});tharVisual(0)}
+  for(const w of b.wheels)root.add(w.pv);const ao=new THREE.Mesh(AO_G,AO_M);ao.scale.set(2.5,1,4.7);ao.position.y=0.035;ao.renderOrder=1;ao.userData.noMask=true;root.add(ao);root.userData.dynamic=true;scene.add(root);
+  THAR={root,pivot,wheels:b.wheels,flames:b.flames,exhaustLight:b.exhaustLight};placePlayer(20.5,0,PI)}
+function clearTrafficNear(x,z,dist=42){for(const cw of CW)for(const c of cw.cars){if(Math.hypot(c.x-x,c.z-z)<dist){c.s+=(cw.ring?0:dist+35)*cw.dir;if(!cw.ring&&(c.s>cw.s1-10||c.s<cw.s0+10))c.s=cw.dir>0?cw.s1-11:cw.s0+11;lanePos(c,0)}}
+  for(const c of FREE.slice()){if(Math.hypot(c.x-x,c.z-z)<dist){FREE.splice(FREE.indexOf(c),1);respawnLane(c,x,z)}}}
+function placePlayer(x,z,h){Object.assign(PL,{x,z,h,y:groundFor(x,z,0),vx:0,vz:0,vy:0,yr:0,steer:0,ground:true,spinT:0,air:0,aF:0,pitch:0,roll:0,pVel:0,rVel:0,dmg:0,boost:0,flameT:0});tharVisual(0)}
 const NEAR=[];const _ob={pen:0,nx:0,nz:0,cx:0,cz:0};
 function obbHit(ax,az,ah,aw,al,bx,bz,bh,bw,bl,out){const A=[[-Math.sin(ah),-Math.cos(ah)],[Math.cos(ah),-Math.sin(ah)]],B=[[-Math.sin(bh),-Math.cos(bh)],[Math.cos(bh),-Math.sin(bh)]],dx=bx-ax,dz=bz-az;
   let best=1e9,nx=0,nz=0,fromA=true;
@@ -179,7 +181,11 @@ function playerStep(dt,inp,fx){const P=PL;let f0=-Math.sin(P.h),f1=-Math.cos(P.h
   let a=0;
   if(P.ground){
     const dmgMul=1-Math.min(0.18,P.dmg*0.035);
-    if(inp.gas){if(vf<-0.5)a=15;else a=9.8*dmgMul*Math.max(0,1-Math.pow(Math.max(0,vf)/46,1.6))}
+    const boosting=!!(inp.boost||(window.__FX&&window.__FX.getTestBoost&&window.__FX.getTestBoost()));
+    P.boost=lerp(P.boost,boosting&&inp.gas?1:(window.__FX&&window.__FX.getTestBoost&&window.__FX.getTestBoost()?1:0),1-Math.exp(-10*dt));
+    if(P.flameT>0)P.flameT=Math.max(0,P.flameT-dt);
+    const topV=boosting?54:46, accBase=boosting?13.6:9.8;
+    if(inp.gas){if(vf<-0.5)a=15;else a=accBase*dmgMul*Math.max(0,1-Math.pow(Math.max(0,vf)/topV,1.6))}
     if(inp.brake){if(vf>0.5)a-=16.5;else if(vf>-12)a-=7}
     if(!inp.gas&&!inp.brake)a-=Math.sign(vf)*Math.min(Math.abs(vf)/dt,0.9+0.001*vf*vf);
     if(inp.hb)a-=Math.sign(vf)*Math.min(Math.abs(vf)/dt,3.2);
@@ -250,7 +256,21 @@ function tharVisual(dt,inp){if(!THAR)return;const P=PL,R=THAR.root;R.position.se
   THAR.pivot.rotation.set(P.pitch,0,P.roll);
   if(P.dmg>2.2&&Math.random()<Math.min(0.4,(P.dmg-2)*0.12))spawnDust(P.x+f0*1.45,P.y+1.15,P.z+f1*1.45,-f0*0.6,0.42,P.dmg>3.8?0x50545c:0xadb2b8);
   for(const w of THAR.wheels){if(w.front)w.pv.rotation.y=-P.steer;w.sp.rotation.x-=P.vf*(dt||0)/THAR_R;w.pv.position.y=THAR_R-(P.ground?0:0.07)}
-  const brake=inp&&inp.brake&&P.vf>0.5,rev=inp&&P.vf<-0.3;TM.tail.emissiveIntensity=brake?1.7:0.25;TM.rev.emissiveIntensity=rev?1.2:0;
+  const brake=inp&&inp.brake&&P.vf>0.5,rev=inp&&P.vf<-0.3;TM.tail.emissiveIntensity=brake?2.6:0.75;TM.rev.emissiveIntensity=rev?1.6:0;
+  // Twin HDR exhaust flames (brighter than white -> pure selective bloom + flickering wet road reflection!)
+  const fStr=Math.max(P.boost, P.flameT>0?0.9:0, (inp&&inp.gas&&P.vf>22)?0.28:0);
+  if(THAR.flames){
+    const on=fStr>0.06;
+    for(let i=0;i<THAR.flames.length;i++){
+      const fg=THAR.flames[i];fg.visible=on;
+      if(on){
+        const flk=0.78+0.42*Math.sin(ST.t*58+i*2.3)+0.22*Math.cos(ST.t*97+i);
+        fg.scale.set(0.85+fStr*0.35, 0.85+fStr*0.35, (0.45+fStr*1.15)*flk);
+        fg.rotation.z=ST.t*25+i*1.7;
+      }
+    }
+    if(THAR.exhaustLight)THAR.exhaustLight.intensity=on?(1.85*fStr*(0.85+0.25*Math.sin(ST.t*65))):0;
+  }
   R.visible=P.ghost>0?((ST.t*12|0)%2===0):true}
 
 // ---------------------------------------------------------------- race tracks (Race 1: One Horizon -> Golf Course Ext, Race 2: reverse)

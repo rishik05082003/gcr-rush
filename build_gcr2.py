@@ -10,6 +10,7 @@ trees=json.load(open('trees.json'))
 t=open('gcr2_template.html').read()
 blocks=''.join(open(f).read()+'\n' for f in ['route_block.js','grandarch_block.js'] if os.path.exists(f))
 t=t.replace('/*__ROUTE_BLOCK__*/',blocks)
+t=t.replace('/*__RENDER_FX__*/',open('render_fx.js').read() if os.path.exists('render_fx.js') else '')
 GP=['game_models.js','game_core.js','game_ui.js']
 t=t.replace('/*__GAME__*/','const GAME=(()=>{\n'+''.join(open(f).read()+'\n' for f in GP)+'})();' if all(os.path.exists(f) for f in GP) else 'const GAME={frame(){return false}};')
 t=t.replace('/*__GANORTH__*/',open('ganorth_data.js').read())

@@ -142,7 +142,7 @@ function buildUI(){const R=document.createElement('div');R.id='g-root';R.innerHT
     <div id="g-lb"></div>
     <div class="note" id="g-lbn"></div>
   </div>
-  <div class="minik"><b>Controls:</b> WASD / arrows drive &middot; Space jump &middot; Shift drift &middot; H horn &middot; F fly (Free Drive) &middot; R reset &middot; C camera &middot; T light</div>
+  <div class="minik"><b>Controls:</b> WASD / arrows drive &middot; E / B nitro flames &middot; Space jump &middot; Shift drift &middot; H horn &middot; F fly (Free Drive) &middot; R reset &middot; C camera &middot; T light</div>
 </div>
 <div id="g-lb-side">
   <div class="lb-head">
@@ -209,13 +209,13 @@ function setMode(m){ST.mode=m;const play=m==='drive'||m==='race',freeAny=m==='dr
   $('g-bc').style.display=play?'':'none';$('g-bs').style.display=play?'':'none';$('g-timer').style.display=m==='race'?'block':'none';
   if(m!=='race')$('g-res').classList.remove('on');
   if(m==='menu'&&innerWidth>820)camera.setViewOffset(innerWidth,innerHeight,-innerWidth*0.1,0,innerWidth,innerHeight);else camera.clearViewOffset();
-  if(m==='menu'){$('g-resume').style.display=(RACE.on&&RACE.phase!=='done')?'flex':'none';syncTodBtn();renderLB();lbFetch()}
-  if(play){$('g-hint').textContent=m==='drive'?'WASD drive · F fly around · Space jump · Shift drift · H horn · R reset · Esc menu':'WASD drive · Space jump · Shift drift · H horn · R reset · C camera · Esc menu';
+  if(m==='menu'){$('g-resume').style.display=(RACE.on&&RACE.phase!=='done')?'flex':'none';clearTrafficNear(PL.x,PL.z,44);syncTodBtn();renderLB();lbFetch()}
+  if(play){$('g-hint').textContent=m==='drive'?'WASD drive · E nitro flames · F fly around · Space jump · Shift drift · H horn · R reset · Esc menu':'WASD drive · E nitro flames · Space jump · Shift drift · H horn · R reset · C camera · Esc menu';
     $('g-hint').style.opacity=TOUCH?0:1;clearTimeout(setMode.ht);setMode.ht=setTimeout(()=>{$('g-hint').style.opacity=0},8000)}}
 function openMenu(){if(ST.mode==='menu')return;if(ST.mode==='race'&&RACE.phase!=='done')RACE.paused=true;for(const k in keys)keys[k]=false;setMode('menu')}
 function goRace(k){$('g-res').classList.remove('on');startRace(k);RACE.paused=false;flash('');setMode('race');CAM.h=PL.h;CAM.orb=0}
 function resumeRace(){RACE.paused=false;setMode('race')}
-function goFree(){RACE.on=false;RACE.phase='';RACE.paused=false;clearRaceMeshes();setMode('drive');CAM.h=PL.h;CAM.orb=0;arrow.visible=false;flash('FREE DRIVE','Press F anytime to fly around',1800)}
+function goFree(){RACE.on=false;RACE.phase='';RACE.paused=false;clearRaceMeshes();clearTrafficNear(PL.x,PL.z,32);setMode('drive');CAM.h=PL.h;CAM.orb=0;arrow.visible=false;flash('FREE DRIVE','Press F anytime to fly around',1800)}
 function goFly(){if(RACE.on)return;setMode('fly');camera.clearViewOffset();const f0=-Math.sin(PL.h),f1=-Math.cos(PL.h);camera.position.set(PL.x-f0*16,PL.y+8,PL.z-f1*16);yaw=PL.h;pitch=-0.34;camera.fov=64;camera.updateProjectionMatrix();arrow.visible=false;where.textContent='Fly mode — WASD move · Q/E down/up · Shift fast · drag to look · F to drive'}
 function toggleFly(){if(ST.mode==='drive')goFly();else if(ST.mode==='fly'){setMode('drive');CAM.h=PL.h;CAM.orb=0;flash('DRIVING','',700)}}
 let msgT=0;function flash(t,sub,ms=1000){const m=$('g-msg');if(!m)return;m.textContent=t;if(sub){const s=document.createElement('small');s.textContent=sub;m.appendChild(s)}m.classList.toggle('on',!!t);msgT=ms/1000}
@@ -329,7 +329,7 @@ function scrapeSnd(){if(!AU.ctx||!AU.on)return;const c=AU.ctx,t=c.currentTime,s=
   s.buffer=AU.noise;f.type='highpass';f.frequency.value=2400;g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.12);s.connect(f);f.connect(g);g.connect(AU.master);s.start(t);s.stop(t+0.14)}
 function beep(f,len){if(!AU.ctx||!AU.on)return;const c=AU.ctx,t=c.currentTime,o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0.18,t);g.gain.exponentialRampToValueAtTime(0.001,t+len);o.connect(g);g.connect(AU.master);o.start(t);o.stop(t+len+0.05)}
 const GEARS=[0,8,15,24,33,99];let gearNow=1;
-function audioUpdate(dt,inp,driving){if(!AU.ctx)return;const v=Math.abs(PL.vf);let gi=1;while(gi<5&&v>=GEARS[gi])gi++;gearNow=gi;const lo=GEARS[gi-1],hi=GEARS[gi]===99?48:GEARS[gi],fr=clamp((v-lo)/(hi-lo),0,1),thr=driving&&inp.gas?1:0;
+function audioUpdate(dt,inp,driving){if(!AU.ctx)return;const v=Math.abs(PL.vf);let gi=1;while(gi<5&&v>=GEARS[gi])gi++;if(driving&&gi>PL.prevGear&&inp.gas){PL.flameT=0.22;boom(2.2,false)}PL.prevGear=gi;gearNow=gi;const lo=GEARS[gi-1],hi=GEARS[gi]===99?56:GEARS[gi],fr=clamp((v-lo)/(hi-lo),0,1),thr=driving&&inp.gas?1:0;
   const rpm=driving?850+fr*3300+thr*350:820,f=rpm/60*2,t=AU.ctx.currentTime,E=AU.eng;E.o1.frequency.setTargetAtTime(f,t,0.05);E.o2.frequency.setTargetAtTime(f*0.5,t,0.05);E.lp.frequency.setTargetAtTime(240+rpm*0.22+thr*500,t,0.06);
   E.g.gain.setTargetAtTime(driving?(0.07+thr*0.08+fr*0.03):(ST.mode==='menu'?0.03:0),t,0.08);
   AU.sk.gain.setTargetAtTime(driving&&PL.ground&&(PL.slip>2.6||(inp.hb&&v>5))?clamp(PL.slip*0.03,0.05,0.22):0,t,0.05);
@@ -379,7 +379,7 @@ function fxHandle(fx){
   if(fx.roof){boom(4,true);spawnSparks(PL.x,PL.y+0.2,PL.z,0,2,0,8)}}
 
 // ---------------------------------------------------------------- input
-function readInput(){const K=keys;return {gas:!!(K.KeyW||K.ArrowUp||TK.gas),brake:!!(K.KeyS||K.ArrowDown||TK.brake),steer:((K.KeyD||K.ArrowRight||TK.right)?1:0)-((K.KeyA||K.ArrowLeft||TK.left)?1:0),hb:!!(K.ShiftLeft||K.ShiftRight||TK.hb),jump:!!(K.Space||TK.jump),horn:!!(K.KeyH||TK.horn)}}
+function readInput(){const K=keys;return {gas:!!(K.KeyW||K.ArrowUp||TK.gas),brake:!!(K.KeyS||K.ArrowDown||TK.brake),steer:((K.KeyD||K.ArrowRight||TK.right)?1:0)-((K.KeyA||K.ArrowLeft||TK.left)?1:0),hb:!!(K.ShiftLeft||K.ShiftRight||TK.hb),jump:!!(K.Space||TK.jump),horn:!!(K.KeyH||TK.horn),boost:!!(K.KeyE||K.KeyB)}}
 addEventListener('keydown',e=>{const tg=e.target;if(tg&&(tg.tagName==='INPUT'||tg.tagName==='TEXTAREA')){e.stopPropagation();if(e.key==='Enter'||e.key==='Escape')tg.blur();return}
   if(!ST.ready)return;const play=ST.mode==='drive'||ST.mode==='race';
   if(play&&['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
@@ -397,9 +397,10 @@ addEventListener('pointermove',e=>{if(!CAM.drag||!(ST.mode==='drive'||ST.mode===
 addEventListener('resize',()=>{if(ST.mode==='menu'&&innerWidth>820)camera.setViewOffset(innerWidth,innerHeight,-innerWidth*0.1,0,innerWidth,innerHeight);else camera.clearViewOffset()});
 
 // ---------------------------------------------------------------- boot + per-frame hook
-function initWorld(){try{setupCW();populate();buildNPCMeshes();const np=setupParked(),nc=COLL.build();setupThar();setupSkid();setupParticles();gateMeshes();buildTracks();buildArrow();setTime(golden);
+function initWorld(){try{setupCW();populate();buildNPCMeshes();const np=setupParked(),nc=COLL.build();setupThar();setupSkid();setupParticles();gateMeshes();buildTracks();buildArrow();
+  if(window.RFX)RFX.init();else setTime(golden);
   buildUI();mmPrepare();ST.ready=true;setMode('menu');lbInit();
-  window.__G={ST,PL,RACE,CARS,FREE,CW,TRACKS,LB,COLL,startRace,goRace,goFree,goFly,toggleFly,openMenu,respawnPlayer,placePlayer,lbFetch};
+  window.__G={ST,PL,CAM,RACE,CARS,FREE,CW,TRACKS,LB,COLL,THAR_ROOT:THAR&&THAR.root,startRace,goRace,goFree,goFly,toggleFly,openMenu,respawnPlayer,placePlayer,lbFetch};
   console.log('GCR Rush ready:',CARS.length,'cars (',np,'parked ),',nc,'collision segments')}catch(e){console.error('game init failed',e)}}
 setTimeout(initWorld,80);
 let lastJump=false,honkT=0;
@@ -408,7 +409,7 @@ function frame(dt){if(!ST.ready)return false;ST.t+=dt;
   const inp=readInput(),fx={hit:0,land:0,jump:0,roof:0,car:0,wall:0,scrape:0,near:0},play=(ST.mode==='drive'||ST.mode==='race');
   NEAR.length=0;for(const c of CARS){if(c.state!==0&&c.state!==1&&c.state!==2)continue;if(Math.abs(c.x-PL.x)<40&&Math.abs(c.z-PL.z)<40)NEAR.push(c)}
   if(play){const R=RACE,hold=ST.mode==='race'&&R.phase==='count',done=ST.mode==='race'&&R.phase==='done',ji=inp.jump&&!lastJump;lastJump=inp.jump;
-    const pin=hold?{gas:false,brake:true,steer:0,hb:true,jump:false,horn:false}:done?{gas:false,brake:true,steer:0,hb:false,jump:false,horn:false}:{gas:inp.gas,brake:inp.brake,steer:inp.steer,hb:inp.hb,jump:ji,horn:inp.horn};
+    const pin=hold?{gas:false,brake:true,steer:0,hb:true,jump:false,horn:false,boost:false}:done?{gas:false,brake:true,steer:0,hb:false,jump:false,horn:false,boost:false}:{gas:inp.gas,brake:inp.brake,steer:inp.steer,hb:inp.hb,jump:ji,horn:inp.horn,boost:inp.boost};
     const sp=Math.hypot(PL.vx,PL.vz),n=Math.min(8,Math.max(1,Math.ceil(sp*dt/0.35)));for(let i=0;i<n;i++){playerStep(dt/n,pin,fx);pin.jump=false;freeCollide()}
     if(hold){PL.vx=PL.vz=0}if(PL.ghost>0)PL.ghost-=dt;
     if(inp.horn&&ST.t-honkT>0.45){honkT=ST.t;honk(PL.x,PL.z,-Math.sin(PL.h),-Math.cos(PL.h))}
