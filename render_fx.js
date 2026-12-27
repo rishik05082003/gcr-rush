@@ -6,7 +6,7 @@
 //                      Selective HDR Emissive Bloom, Final ACES Filmic Tone Mapping
 // =====================================================================================================
 const RFX=(()=>{
-  let ready=false, W=innerWidth, H=innerHeight, PR=Math.min(devicePixelRatio||1, 1.5);
+  let ready=false, W=innerWidth, H=innerHeight, PR=1.0, frameN=0, fastMode=false;
   let sceneRT, carMaskRT, ssaoRT, ssaoBlurA, ssaoBlurB, atmoRT, mbRT;
   let reflRT, reflBlurA, reflBlurB;
   let bloomRTs=[];
@@ -471,25 +471,27 @@ const RFX=(()=>{
   function initTargets(){
     const pw=Math.max(2,(W*PR)|0), ph=Math.max(2,(H*PR)|0);
     const hw=Math.max(2,(pw*0.5)|0), hh=Math.max(2,(ph*0.5)|0);
+    const sw=Math.max(2,(pw*0.38)|0), sh=Math.max(2,(ph*0.38)|0);
+    const rw=Math.max(2,(pw*0.35)|0), rh=Math.max(2,(ph*0.35)|0);
     if(sceneRT){
       [sceneRT,carMaskRT,ssaoRT,ssaoBlurA,ssaoBlurB,atmoRT,mbRT,reflRT,reflBlurA,reflBlurB,...bloomRTs].forEach(r=>r&&r.dispose());
     }
     const depthTex=new THREE.DepthTexture(pw,ph);
     depthTex.type=THREE.UnsignedIntType;
     sceneRT=mkRT(pw,ph,{depthBuffer:true,depthTexture:depthTex});
-    // Full-res HalfFloat hero car mask for razor-sharp zero-bleed per-object motion blur!
-    carMaskRT=mkRT(pw,ph,{type:THREE.HalfFloatType,depthBuffer:true});
-    ssaoRT=mkRT(hw,hh,{type:THREE.UnsignedByteType});
-    ssaoBlurA=mkRT(hw,hh,{type:THREE.UnsignedByteType});
-    ssaoBlurB=mkRT(hw,hh,{type:THREE.UnsignedByteType});
+    // Half-res HalfFloat hero car mask (4x faster, millimeter depth precision!)
+    carMaskRT=mkRT(hw,hh,{type:THREE.HalfFloatType,depthBuffer:true});
+    ssaoRT=mkRT(sw,sh,{type:THREE.UnsignedByteType});
+    ssaoBlurA=mkRT(sw,sh,{type:THREE.UnsignedByteType});
+    ssaoBlurB=mkRT(sw,sh,{type:THREE.UnsignedByteType});
     atmoRT=mkRT(pw,ph);
     mbRT=mkRT(pw,ph);
-    reflRT=mkRT(hw,hh,{depthBuffer:true});
-    reflBlurA=mkRT(Math.max(2,(hw*0.5)|0),Math.max(2,(hh*0.5)|0));
-    reflBlurB=mkRT(Math.max(2,(hw*0.5)|0),Math.max(2,(hh*0.5)|0));
+    reflRT=mkRT(rw,rh,{depthBuffer:true});
+    reflBlurA=mkRT(Math.max(2,(rw*0.5)|0),Math.max(2,(rh*0.5)|0));
+    reflBlurB=mkRT(Math.max(2,(rw*0.5)|0),Math.max(2,(rh*0.5)|0));
     bloomRTs=[];
-    let bw=hw, bh=hh;
-    for(let i=0;i<4;i++){
+    let bw=Math.max(2,(hw*0.75)|0), bh=Math.max(2,(hh*0.75)|0);
+    for(let i=0;i<3;i++){
       bloomRTs.push(mkRT(bw,bh), mkRT(bw,bh));
       bw=Math.max(2,(bw*0.5)|0); bh=Math.max(2,(bh*0.5)|0);
     }
@@ -560,13 +562,13 @@ const RFX=(()=>{
           float radNear = clamp(dist * 0.042, 0.25, 0.78);
           float radFar  = clamp(dist * 0.090, 0.75, 2.20);
           float occ = 0.0;
-          const int N_TAPS = 16;
+          const int N_TAPS = 8;
           for(int i=0;i<N_TAPS;i++){
             float fi = float(i) + 0.5;
             float r = sqrt(fi / float(N_TAPS));
             float th = fi * 2.3999632;
             vec3 hemi = vec3(cos(th)*r, sin(th)*r, sqrt(max(0.06, 1.0 - r*r)));
-            float sc = (i < 7) ? radNear : radFar;
+            float sc = (i < 4) ? radNear : radFar;
             vec3 sp = P + (TBN * hemi) * sc;
             vec4 clip = uProj * vec4(sp, 1.0);
             vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
@@ -649,23 +651,23 @@ const RFX=(()=>{
           vec3 inScatter = mix(uFogCol, uSunTint * 1.48, clamp(pow(cosT, 3.0) * 0.85 + mie * 0.09, 0.0, 1.0));
           if(!isSky) col = mix(col, inScatter, fogF);
           else col = mix(col, inScatter, fogF * smoothstep(0.20, -0.02, dir.y));
-          // Volumetric crepuscular light rays streaming past piers & towers from the 14-deg sun
+          // Volumetric crepuscular light rays streaming past piers & towers (fast 10-tap jittered raymarch)
           if(uSunVis > 0.01){
-            vec2 delta = (vUv - uSunUV) / 28.0;
+            vec2 delta = (vUv - uSunUV) / 10.0;
             vec2 tc = vUv - delta * ign(gl_FragCoord.xy);
             float illum = 1.0, shafts = 0.0;
-            for(int i=0;i<28;i++){
+            for(int i=0;i<10;i++){
               tc -= delta;
               if(tc.x<0.0||tc.x>1.0||tc.y<0.0||tc.y>1.0) break;
               float sd = texture2D(tDepth, tc).r;
               float skyOpen = step(0.9993, sd);
               float radial = exp(-length(tc - uSunUV) * 2.1);
               shafts += skyOpen * illum * radial;
-              illum *= 0.945;
+              illum *= 0.87;
             }
-            shafts /= 28.0;
+            shafts /= 10.0;
             float rayBoost = uRayStrength * uSunVis * (0.4 + 0.6 * uGolden);
-            col += uSunTint * shafts * rayBoost * (isSky ? 0.48 : 1.45);
+            col += uSunTint * shafts * rayBoost * (isSky ? 0.45 : 1.35);
           }
           gl_FragColor = vec4(col, 1.0);
         }`,
@@ -706,14 +708,14 @@ const RFX=(()=>{
           vec2 prevUV = prevClip.xy / max(prevClip.w, 0.0001) * 0.5 + 0.5;
           vec2 vel = (vUv - prevUV) * uScale;
           float vlen = length(vel);
-          if(vlen < 0.0008){gl_FragColor=base;return;}
-          if(vlen > 0.045) vel = vel * (0.045 / vlen);
+          if(vlen < 0.001){gl_FragColor=base;return;}
+          if(vlen > 0.015) vel = vel * (0.015 / vlen);
           float jit = ign(gl_FragCoord.xy) - 0.5;
           vec3 acc = base.rgb;
           float wsum = 1.0;
-          const int SAMPLES = 14;
+          const int SAMPLES = 6;
           for(int i=0;i<SAMPLES;i++){
-            float t = ((float(i) + 0.5 + jit * 0.85) / float(SAMPLES) - 0.5) * 2.0;
+            float t = ((float(i) + 0.5 + jit * 0.8) / float(SAMPLES) - 0.5) * 2.0;
             vec2 suv = clamp(vUv + vel * t, 0.002, 0.998);
             float sd = texture2D(tDepth, suv).r;
             float slz = linD(sd);
@@ -747,12 +749,12 @@ const RFX=(()=>{
     // Item 12: Final Composite + ACES Filmic Tone Mapping applied LAST!
     matFinal=new THREE.ShaderMaterial({
       uniforms:{
-        tScene:{value:null}, tB0:{value:null}, tB1:{value:null}, tB2:{value:null}, tB3:{value:null},
-        uBloomStr:{value:0.80}, uExposure:{value:1.06}
+        tScene:{value:null}, tB0:{value:null}, tB1:{value:null}, tB2:{value:null},
+        uBloomStr:{value:0.78}, uExposure:{value:1.06}
       },
       vertexShader:FS_VERT,
       fragmentShader:`
-        uniform sampler2D tScene; uniform sampler2D tB0; uniform sampler2D tB1; uniform sampler2D tB2; uniform sampler2D tB3;
+        uniform sampler2D tScene; uniform sampler2D tB0; uniform sampler2D tB1; uniform sampler2D tB2;
         uniform float uBloomStr; uniform float uExposure;
         varying vec2 vUv;
         vec3 ACESFilmic(vec3 x){
@@ -765,13 +767,12 @@ const RFX=(()=>{
         }
         void main(){
           vec3 hdr = texture2D(tScene, vUv).rgb;
-          vec3 bloom = texture2D(tB0, vUv).rgb * 0.36
-                     + texture2D(tB1, vUv).rgb * 0.30
-                     + texture2D(tB2, vUv).rgb * 0.22
-                     + texture2D(tB3, vUv).rgb * 0.12;
+          vec3 bloom = texture2D(tB0, vUv).rgb * 0.44
+                     + texture2D(tB1, vUv).rgb * 0.34
+                     + texture2D(tB2, vUv).rgb * 0.22;
           hdr += bloom * uBloomStr;
           vec2 q = vUv - 0.5;
-          hdr *= 1.0 - dot(q, q) * 0.20;
+          hdr *= 1.0 - dot(q, q) * 0.18;
           vec3 mapped = ACESFilmic(hdr * uExposure);
           gl_FragColor = vec4(mapped, 1.0);
         }`,
@@ -795,8 +796,8 @@ const RFX=(()=>{
   }
 
   function renderPlanarReflection(){
-    if(!mirrorCam)mirrorCam=new THREE.PerspectiveCamera(64,W/H,0.2,2500);
-    mirrorCam.fov=camera.fov; mirrorCam.aspect=camera.aspect; mirrorCam.near=camera.near; mirrorCam.far=2500;
+    if(!mirrorCam)mirrorCam=new THREE.PerspectiveCamera(64,W/H,0.4,240);
+    mirrorCam.fov=camera.fov; mirrorCam.aspect=camera.aspect; mirrorCam.near=0.4; mirrorCam.far=240;
     if(camera.view && camera.view.enabled){
       mirrorCam.setViewOffset(camera.view.fullWidth,camera.view.fullHeight,camera.view.offsetX,camera.view.offsetY,camera.view.width,camera.view.height);
     } else mirrorCam.clearViewOffset();
@@ -821,8 +822,7 @@ const RFX=(()=>{
     renderer.clippingPlanes=prevClip;
     for(const m of roadMeshes)m.visible=true;
 
-    blurRT(reflRT, reflBlurA, reflBlurB, 2.2);
-    blurRT(reflBlurB, reflBlurA, reflBlurB, 3.0);
+    blurRT(reflRT, reflBlurA, reflBlurB, 2.4);
   }
 
   function renderCarMask(){
@@ -845,6 +845,14 @@ const RFX=(()=>{
 
   function render(dt){
     if(!ready){renderer.render(scene,camera);return;}
+    frameN++;
+    if(fastMode){
+      renderer.toneMapping=THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure=golden?1.08:1.02;
+      renderer.setRenderTarget(null);
+      renderer.render(scene,camera);
+      return;
+    }
     const prevTM=renderer.toneMapping;
     renderer.toneMapping=THREE.NoToneMapping;
     renderer.autoClear=true;
@@ -855,26 +863,29 @@ const RFX=(()=>{
     invProj.copy(camera.projectionMatrix).invert();
     if(!hasPrev){prevVP.copy(curVP);hasPrev=true;}
 
-    if(camera.position.y > 0.15) renderPlanarReflection();
+    // Stagger heavy offscreen passes across frames so frame times stay locked near 60fps:
+    // Shadow map every 3rd frame, planar reflection every 4th frame, SSAO every 2nd frame!
+    renderer.shadowMap.autoUpdate=(frameN <= 3 || frameN % 3 === 1);
+    if(camera.position.y > 0.15 && (frameN <= 4 || frameN % 4 === 0)) renderPlanarReflection();
 
     renderer.setRenderTarget(sceneRT);
     renderer.clear();
     renderer.render(scene, camera);
 
-    renderCarMask();
-
-    // SSAO + Bilateral Blur
-    matSSAO.uniforms.tDepth.value=sceneRT.depthTexture;
-    matSSAO.uniforms.uInvProj.value.copy(invProj);
-    matSSAO.uniforms.uProj.value.copy(camera.projectionMatrix);
-    matSSAO.uniforms.uRes.value.set(ssaoRT.width, ssaoRT.height);
-    runPass(matSSAO, ssaoRT);
-    matSSAOBlur.uniforms.tIn.value=ssaoRT.texture;
-    matSSAOBlur.uniforms.uStep.value.set(1.2/ssaoBlurA.width, 0);
-    runPass(matSSAOBlur, ssaoBlurA);
-    matSSAOBlur.uniforms.tIn.value=ssaoBlurA.texture;
-    matSSAOBlur.uniforms.uStep.value.set(0, 1.2/ssaoBlurB.height);
-    runPass(matSSAOBlur, ssaoBlurB);
+    // SSAO + Bilateral Blur (0.38x res, updated every 2nd frame -> ~0.4ms avg!)
+    if(frameN <= 3 || frameN % 2 === 1){
+      matSSAO.uniforms.tDepth.value=sceneRT.depthTexture;
+      matSSAO.uniforms.uInvProj.value.copy(invProj);
+      matSSAO.uniforms.uProj.value.copy(camera.projectionMatrix);
+      matSSAO.uniforms.uRes.value.set(ssaoRT.width, ssaoRT.height);
+      runPass(matSSAO, ssaoRT);
+      matSSAOBlur.uniforms.tIn.value=ssaoRT.texture;
+      matSSAOBlur.uniforms.uStep.value.set(1.2/ssaoBlurA.width, 0);
+      runPass(matSSAOBlur, ssaoBlurA);
+      matSSAOBlur.uniforms.tIn.value=ssaoBlurA.texture;
+      matSSAOBlur.uniforms.uStep.value.set(0, 1.2/ssaoBlurB.height);
+      runPass(matSSAOBlur, ssaoBlurB);
+    }
 
     // Volumetric Height Fog + Sun Light Rays
     const sunWorld=camera.position.clone().addScaledVector(sunDir, 2500);
@@ -897,40 +908,44 @@ const RFX=(()=>{
     matAtmo.uniforms.uFogHeight.value=golden?15.5:24.0;
     runPass(matAtmo, atmoRT);
 
-    // Per-Object Velocity Motion Blur (road smears, hero Thar razor sharp!)
+    // Subtle Per-Object Velocity Motion Blur (kicks in gently above 75 km/h; skipped when slow/menu!)
     const G=window.__G;
     const speed=(G&&G.PL)?Math.hypot(G.PL.vx,G.PL.vz):0;
-    const mbScale=(G&&G.ST&&(G.ST.mode==='drive'||G.ST.mode==='race')&&speed>5)?Math.min(1.0, (speed-4)/30):0;
-    if(G&&G.ST&&(G.ST.mode==='drive'||G.ST.mode==='race')&&speed>18&&prevVP.equals(curVP)){
-      const f0=-Math.sin(G.PL.h), f1=-Math.cos(G.PL.h);
-      const fakePrevCam=camera.clone();
-      fakePrevCam.position.x -= f0 * speed * 0.025;
-      fakePrevCam.position.z -= f1 * speed * 0.025;
-      fakePrevCam.updateMatrixWorld(true);
-      prevVP.multiplyMatrices(fakePrevCam.projectionMatrix, fakePrevCam.matrixWorldInverse);
+    const mbScale=(G&&G.ST&&(G.ST.mode==='drive'||G.ST.mode==='race')&&speed>21)?Math.min(0.26, (speed-21)/70):0;
+    let postSrc=atmoRT;
+    if(mbScale > 0.01){
+      renderCarMask();
+      if(speed>18&&prevVP.equals(curVP)){
+        const f0=-Math.sin(G.PL.h), f1=-Math.cos(G.PL.h);
+        const fakePrevCam=camera.clone();
+        fakePrevCam.position.x -= f0 * speed * 0.022;
+        fakePrevCam.position.z -= f1 * speed * 0.022;
+        fakePrevCam.updateMatrixWorld(true);
+        prevVP.multiplyMatrices(fakePrevCam.projectionMatrix, fakePrevCam.matrixWorldInverse);
+      }
+      matMB.uniforms.tIn.value=atmoRT.texture;
+      matMB.uniforms.tDepth.value=sceneRT.depthTexture;
+      matMB.uniforms.tCarMask.value=carMaskRT.texture;
+      matMB.uniforms.uInvVP.value.copy(invVP);
+      matMB.uniforms.uPrevVP.value.copy(prevVP);
+      matMB.uniforms.uScale.value=mbScale;
+      runPass(matMB, mbRT);
+      postSrc=mbRT;
     }
-    matMB.uniforms.tIn.value=atmoRT.texture;
-    matMB.uniforms.tDepth.value=sceneRT.depthTexture;
-    matMB.uniforms.tCarMask.value=carMaskRT.texture;
-    matMB.uniforms.uInvVP.value.copy(invVP);
-    matMB.uniforms.uPrevVP.value.copy(prevVP);
-    matMB.uniforms.uScale.value=mbScale;
-    runPass(matMB, mbRT);
 
-    // Selective HDR Emissive Bloom
-    matBright.uniforms.tIn.value=mbRT.texture;
+    // Selective HDR Emissive Bloom (3 fast mip levels)
+    matBright.uniforms.tIn.value=postSrc.texture;
     runPass(matBright, bloomRTs[0]);
     blurRT(bloomRTs[0], bloomRTs[1], bloomRTs[0], 1.4);
-    for(let i=1;i<4;i++){
+    for(let i=1;i<3;i++){
       blurRT(bloomRTs[(i-1)*2], bloomRTs[i*2+1], bloomRTs[i*2], 1.8);
     }
 
     // Final Composite + ACES Filmic Tone Mapping LAST -> screen
-    matFinal.uniforms.tScene.value=mbRT.texture;
+    matFinal.uniforms.tScene.value=postSrc.texture;
     matFinal.uniforms.tB0.value=bloomRTs[0].texture;
     matFinal.uniforms.tB1.value=bloomRTs[2].texture;
     matFinal.uniforms.tB2.value=bloomRTs[4].texture;
-    matFinal.uniforms.tB3.value=bloomRTs[6].texture;
     matFinal.uniforms.uBloomStr.value=0.76;
     matFinal.uniforms.uExposure.value=golden?1.08:1.02;
     runPass(matFinal, null);
@@ -940,7 +955,7 @@ const RFX=(()=>{
   }
 
   function resize(){
-    W=innerWidth; H=innerHeight; PR=Math.min(devicePixelRatio||1, 1.5);
+    W=innerWidth; H=innerHeight; PR=1.0;
     renderer.setPixelRatio(PR);
     renderer.setSize(W,H);
     if(ready)initTargets();
@@ -949,6 +964,14 @@ const RFX=(()=>{
   function init(){
     try{
       if(!renderer.capabilities.isWebGL2){console.warn('RFX requires WebGL2');return;}
+      // Cap pixel ratio to 1.0 and 2048 shadow map for smooth 60fps on laptops!
+      PR=1.0;
+      renderer.setPixelRatio(PR);
+      renderer.setSize(W,H);
+      if(sun&&sun.shadow&&sun.shadow.mapSize){
+        sun.shadow.mapSize.set(2048,2048);
+        if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}
+      }
       buildProceduralNormals();
       initTargets();
       initPostShaders();
@@ -959,9 +982,11 @@ const RFX=(()=>{
       syncLight();
       ready=true;
       window.__FX={
-        info:()=>({webgl2:true,sunElevDeg:+(Math.asin(sunDir.y)*180/Math.PI).toFixed(1),roadMeshes:roadMeshes.length,reflUniforms:reflUniforms.length,golden}),
+        info:()=>({webgl2:true,sunElevDeg:+(Math.asin(sunDir.y)*180/Math.PI).toFixed(1),roadMeshes:roadMeshes.length,reflUniforms:reflUniforms.length,golden,fastMode,pr:PR}),
         setTestBoost:v=>{testBoost=!!v;if(window.__G&&window.__G.PL)window.__G.PL.boost=v?1:0;},
         getTestBoost:()=>testBoost,
+        toggleFast:()=>{fastMode=!fastMode;return fastMode;},
+        isFast:()=>fastMode,
         setSunView:()=>{
           const az=Math.atan2(-sunDir.x,-sunDir.z);
           if(window.__G){

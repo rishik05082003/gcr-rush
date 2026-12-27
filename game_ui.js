@@ -173,6 +173,7 @@ function buildUI(){const R=document.createElement('div');R.id='g-root';R.innerHT
   <button id="g-bfly">Fly (F)</button>
   <button id="g-bc">Camera</button>
   <button id="g-btod">Golden</button>
+  <button id="g-bfx">FX: High</button>
   <button id="g-bs">Sound on</button>
 </div>
 <div id="g-jumps"></div>
@@ -192,6 +193,7 @@ function buildUI(){const R=document.createElement('div');R.id='g-root';R.innerHT
   click('g-bc',()=>{ST.cam=ST.cam==='chase'?'hood':'chase'});click('g-bs',()=>toggleMute());
   const flipTod=()=>{setTime(!golden);syncTodBtn()};
   click('g-tod-m',flipTod);click('g-btod',flipTod);syncTodBtn();
+  click('g-bfx',()=>{if(window.__FX){const f=window.__FX.toggleFast();$('g-bfx').textContent=f?'FX: Fast':'FX: High'}});
   click('g-again',()=>goRace(RACE.key||'r1'));click('g-rfree',()=>goFree());click('g-rmenu',()=>openMenu());
   for(const b of R.querySelectorAll('.tb')){const k=b.dataset.k,on=e=>{e.preventDefault();audioInit();TK[k]=true;b.classList.add('dn')},off=e=>{TK[k]=false;b.classList.remove('dn')};
     b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off)}}
